@@ -331,6 +331,31 @@ let aborted = false;
 /** Opposite face of each face index (U,R,F,D,L,B -> D,L,B,U,R,F). */
 const OPP = [3, 4, 5, 0, 1, 2];
 
+/** Allowed moves after `lastFace` (index 6 = none yet): never the same face, and
+ *  of an opposite pair only the one with the lower face index. */
+const P2_INDEX = new Uint8Array(N_MOVE);
+for (let k = 0; k < 10; k++) P2_INDEX[P2_MOVES[k]] = k;
+
+const MOVE_LIST: Int8Array[] = [];
+const P2_LIST: Int8Array[] = [];
+{
+  for (let last = -1; last < 6; last++) {
+    const a: number[] = [], b: number[] = [];
+    for (let m = 0; m < N_MOVE; m++) {
+      const f = (m / 3) | 0;
+      if (last >= 0 && (f === last || (f === OPP[last] && f < last))) continue;
+      a.push(m);
+    }
+    for (const m of P2_MOVES) {
+      const f = (m / 3) | 0;
+      if (last >= 0 && (f === last || (f === OPP[last] && f < last))) continue;
+      b.push(m);
+    }
+    MOVE_LIST.push(Int8Array.from(a));
+    P2_LIST.push(Int8Array.from(b));
+  }
+}
+
 const p1path = new Int8Array(32);
 const p2path = new Int8Array(32);
 const rootEp = new Uint8Array(12);
@@ -346,10 +371,10 @@ function dfs2(cpI: number, e8: number, sp: number, d: number, lim: number, lastF
   if (h === 0) return true;
   if (d + h > lim) return false;
   const cb = cpI * N_MOVE, eb = e8 * 10, sb = sp * 10;
-  for (let k = 0; k < 10; k++) {
-    const m = P2_MOVES[k];
-    const face = (m / 3) | 0;
-    if (lastFace >= 0 && (face === lastFace || (face === OPP[lastFace] && face < lastFace))) continue;
+  const list = P2_LIST[lastFace + 1];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    const k = P2_INDEX[m];
     const ncp = cpMove[cb + m];
     const ne8 = ep8Move[eb + k];
     const nsp = spMove[sb + k];
@@ -357,7 +382,7 @@ function dfs2(cpI: number, e8: number, sp: number, d: number, lim: number, lastF
     const hc = p2c[ci], he = p2e[ei];
     if (d + 1 + (hc > he ? hc : he) > lim) continue;
     p2path[d] = m;
-    if (dfs2(ncp, ne8, nsp, d + 1, lim, face)) return true;
+    if (dfs2(ncp, ne8, nsp, d + 1, lim, (m / 3) | 0)) return true;
     if (aborted) return false;
   }
   return false;
@@ -394,8 +419,9 @@ function atLeaf(d: number, cpI: number): boolean {
   const h2 = p2e[e8 * SP_N + sp];
   if (h2 > h) h = h2;
   if (h > rem) return false;
+  const prevFace = d > 0 ? (p1path[d - 1] / 3) | 0 : -1;
   for (let l = h; l <= rem; l++) {
-    if (dfs2(cpI, e8, sp, 0, l, -1)) {
+    if (dfs2(cpI, e8, sp, 0, l, prevFace)) {
       bestLen = d + l;
       bestMoves = new Array(bestLen);
       for (let i = 0; i < d; i++) bestMoves[i] = p1path[i];
@@ -412,9 +438,9 @@ function dfs1(d: number, twist: number, flip: number, slice: number, cpI: number
   if (twist === 0 && flip === 0 && slice === 0) return atLeaf(d, cpI);
   if (d >= bound) return false;
   const tb = twist * N_MOVE, fb = flip * N_MOVE, sb = slice * N_MOVE, cb = cpI * N_MOVE;
-  for (let m = 0; m < N_MOVE; m++) {
-    const face = (m / 3) | 0;
-    if (lastFace >= 0 && (face === lastFace || (face === OPP[lastFace] && face < lastFace))) continue;
+  const list = MOVE_LIST[lastFace + 1];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
     const nt = twistMove[tb + m];
     const nf = flipMove[fb + m];
     const ns = sliceMove[sb + m];
@@ -423,7 +449,7 @@ function dfs1(d: number, twist: number, flip: number, slice: number, cpI: number
     const ht = p1t[ti], hf = p1f[fi];
     if (d + 1 + (ht > hf ? ht : hf) > bound) continue;
     p1path[d] = m;
-    if (dfs1(d + 1, nt, nf, ns, cpMove[cb + m], face, bound)) return true;
+    if (dfs1(d + 1, nt, nf, ns, cpMove[cb + m], (m / 3) | 0, bound)) return true;
     if (aborted) return false;
   }
   return false;
@@ -546,7 +572,7 @@ const ids = readdirSync(INPUT_DIR).filter((n) => /^i[0-9]{3}$/.test(n)).sort();
 mkdirSync(OUTPUT_DIR, { recursive: true });
 
 /** Node budget per cube: deterministic, spent by node count, never by clock. */
-const BUDGET = Number(process.env.MAKEFUN_NODE_BUDGET ?? 5000000);
+const BUDGET = Number(process.env.MAKEFUN_NODE_BUDGET ?? 3000000);
 
 for (const id of ids) {
   const cube = parseCube(readFileSync(join(INPUT_DIR, id, 'cube.txt'), 'utf8'));
